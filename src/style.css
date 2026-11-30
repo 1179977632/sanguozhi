@@ -227,6 +227,8 @@ button { color: inherit; }
 .battle-status { color: #9b4938 !important; }
 .restart-campaign { margin: 0 0 9px; color: #984a38; }
 .movement-effect { color: #8f4938 !important; }
+.campaign-status { color: #766b59 !important; font-weight: 600; }
+.campaign-status--ended { color: #984a38 !important; font: 600 10px/1.65 var(--map-font); }
 .turn-history { margin-top: 17px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .turn-history summary { display: flex; align-items: center; justify-content: space-between; min-height: 32px; color: #655a49; cursor: pointer; font: 600 11px var(--map-font); }
 .turn-history summary::before { content: '＋'; margin-right: 7px; color: var(--vermilion); }

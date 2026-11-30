@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createInitialGameState, dispatchArmy, endTurn, resolvePendingEvent, TURN_MOVEMENT_BUDGET, TURN_LOG_LIMIT, type GameState } from '../src/game-state.ts'
+import { createInitialGameState, dispatchArmy, endTurn, resolvePendingEvent, TURN_MOVEMENT_BUDGET, TURN_LOG_LIMIT, evaluateCampaignStatus, type GameState } from '../src/game-state.ts'
 import { DEFAULT_EVENT_SEED, rollRandomEvent, type RandomEventId } from '../src/events.ts'
 import { createWorld, findPath, hexKey, movementCost, type FactionId, type HexTile, type MovementOptions, type TerrainId, type World } from '../src/world.ts'
 
@@ -54,7 +54,7 @@ function createCorridor(terrains: TerrainId[]): World {
     cityId: index === 0 ? chengdu.id : undefined,
     cityCenter: index === 0,
   }))
-  return { ...world, tiles: new Map(tiles.map((tile) => [hexKey(tile.q, tile.r), tile])), cities: [chengdu] }
+  return { ...world, tiles: new Map(tiles.map((tile) => [hexKey(tile.q, tile.r), tile])), cities: world.cities }
 }
 
 /** 构造成都邻接一座曹军守城的最小测试世界。 */
@@ -85,7 +85,7 @@ function createBattleCorridor(): World {
   return {
     ...world,
     tiles: new Map(tiles.map((tile) => [hexKey(tile.q, tile.r), tile])),
-    cities: [originCity, targetCity],
+    cities: world.cities.map((city) => city.id === targetCity.id ? targetCity : city),
   }
 }
 
@@ -94,6 +94,8 @@ test('各势力从对应主城开局并独立初始化动态城主与军队', ()
     const state = createInitialGameState(world, faction)
     const city = world.cities.find((candidate) => candidate.id === cityId)!
     assert.equal(state.turn, 1)
+    assert.equal(state.campaignStatus, 'ongoing')
+    assert.equal(state.campaignEndedTurn, null)
     assert.equal(state.playerFaction, faction)
     assert.equal(state.army.positionKey, hexKey(city.q, city.r))
     assert.equal(state.army.troops, 10_000)
@@ -328,6 +330,24 @@ test('行军过程不改写地图或城池原有势力标签', () => {
   assert.deepEqual([...world.tiles.entries()], tiles)
 })
 
+test('统一胜利只依据动态城主且军队全灭优先判失败', () => {
+  const cities = {
+    chengdu: { owner: 'liuzhang', garrison: 0, defenseBonus: 0 },
+    xuchang: { owner: 'cao', garrison: 1, defenseBonus: 25 },
+  }
+  assert.equal(evaluateCampaignStatus('liuzhang', cities, 1), 'ongoing')
+  assert.equal(evaluateCampaignStatus('liuzhang', {
+    ...cities, xuchang: { ...cities.xuchang, owner: 'liuzhang' },
+  }, 1), 'victory')
+  assert.equal(evaluateCampaignStatus('liuzhang', {
+    ...cities, xuchang: { ...cities.xuchang, owner: 'liuzhang' },
+  }, 0), 'defeat')
+  const singleCityWorld: World = { ...world, cities: [world.cities.find((city) => city.id === 'chengdu')!] }
+  const immediate = createInitialGameState(singleCityWorld)
+  assert.equal(immediate.campaignStatus, 'victory')
+  assert.equal(immediate.campaignEndedTurn, 0)
+})
+
 test('初始化独立事件状态且零种子有效，同种子重复推进结果一致', () => {
   const first = createInitialGameState(world, 'liuzhang', 0)
   const second = createInitialGameState(world, 'liuzhang', 0)
@@ -495,7 +515,7 @@ test('待命空过也会消耗移动修正，低预算留在原地后能恢复�
   assert.equal(endTurn(settleEvent(delayed.state), mountain).arrived, true)
 })
 
-test('存活的胜利或败退先保存战报，再抽事件并按选择追加记录', () => {
+test('普通攻城胜利和存活败退不会提前结束战役', () => {
   const battleWorld = createBattleCorridor()
   for (const troops of [10_000, 3_500]) {
     const initial = createInitialGameState(battleWorld, 'liuzhang', 0)
@@ -509,6 +529,8 @@ test('存活的胜利或败退先保存战报，再抽事件并按选择追加�
     assert.ok(result.battle)
     assert.equal(result.battle.outcome, troops === 10_000 ? 'victory' : 'defeat')
     assert.equal(result.state.turn, 2)
+    assert.equal(result.state.campaignStatus, 'ongoing')
+    assert.equal(result.state.campaignEndedTurn, null)
     assert.deepEqual(result.event, { id: 'refugees', turn: 1 })
     assert.equal(result.state.nextTurnMovementModifier, 0)
     assert.deepEqual(result.state.turnLog, [{ kind: 'battle', turn: 1, report: result.battle }])
@@ -532,11 +554,13 @@ test('战斗全灭仍保存战报但不抽事件，其后结束回合为无副�
   const result = endTurn({ ...dispatched.state, army: { ...dispatched.state.army, troops: 500 } }, battleWorld)
   assert.equal(result.state.turn, 2)
   assert.equal(result.state.army.status, 'defeated')
+  assert.equal(result.state.campaignStatus, 'defeat')
+  assert.equal(result.state.campaignEndedTurn, 1)
   assert.equal(result.event, null)
   assert.equal(result.state.rngState, 0)
   assert.equal(result.state.turnLog[0]?.kind, 'battle')
   const blocked = endTurn(result.state, battleWorld)
-  assert.equal(blocked.blocked, 'army-defeated')
+  assert.equal(blocked.blocked, 'campaign-ended')
   assert.equal(blocked.state, result.state)
   assert.deepEqual(blocked.movedKeys, [])
   const zero = { ...initial, army: { ...initial.army, troops: 0 } }

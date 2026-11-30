@@ -909,7 +909,7 @@ function selectRouteWaypoint(tile: HexTile): void {
 
 /** 以军队当前位置为起点选择并预览出征目的地。 */
 function selectArmyDestination(tile: HexTile): void {
-  if (gameState.pendingEvent || gameState.army.status === 'marching' || gameState.army.status === 'defeated') return
+  if (gameState.campaignStatus !== 'ongoing' || gameState.pendingEvent || gameState.army.status === 'marching' || gameState.army.status === 'defeated') return
   const position = world.tiles.get(gameState.army.positionKey)
   if (!position) return
   state.routeFrom = position
@@ -999,7 +999,7 @@ function syncPendingEvent(): void {
     if (eventDialog.open) {
       eventDialog.close()
       const target = mobileViewport.matches && mobilePanel !== 'details' ? mobileDetailsButton
-        : gameState.army.status === 'defeated' ? document.querySelector<HTMLButtonElement>('#restart-campaign')! : endTurnButton
+        : gameState.campaignStatus !== 'ongoing' ? document.querySelector<HTMLButtonElement>('#restart-campaign')! : endTurnButton
       target.focus()
     }
     return
@@ -1021,8 +1021,8 @@ function syncPendingEvent(): void {
       if (!result.ok) return
       gameState = result.state
       routeReport.textContent = `${definition.title} · ${option.result}`
-      statusLine.textContent = gameState.army.status === 'defeated' ? '军队全灭 · 此局已败' : '事件已处理 · 可继续军务'
-      if (gameState.army.status === 'defeated') clearRoutePreview()
+      statusLine.textContent = gameState.campaignStatus === 'defeat' ? '军队全灭 · 战役失败' : '事件已处理 · 可继续军务'
+      if (gameState.campaignStatus !== 'ongoing') clearRoutePreview()
       updateSelection()
       syncGameStatus()
       scheduleMap()
@@ -1067,21 +1067,32 @@ function syncGameStatus(movementSummary?: string): void {
   const battleSummary = battle
     ? `${world.cities.find((city) => city.id === battle.cityId)?.name}战报：${battle.outcome === 'victory' ? '攻城胜利并占领' : '攻城失利'} · 我军损失 ${battle.attackerLosses.toLocaleString('zh-CN')} · 守军损失 ${battle.defenderLosses.toLocaleString('zh-CN')}`
     : ''
+  const ownedCities = Object.values(gameState.cityStates).filter((city) => city.owner === gameState.playerFaction).length
+  const totalCities = Object.keys(gameState.cityStates).length
+  const campaignSummary = gameState.campaignStatus === 'victory'
+    ? `统一天下 · 第 ${gameState.campaignEndedTurn} 回合达成`
+    : gameState.campaignStatus === 'defeat'
+      ? `战役失败 · 第 ${gameState.campaignEndedTurn} 回合全军覆没`
+      : `统一天下 · 已控制 ${ownedCities} / ${totalCities} 座城`
   const pending = gameState.pendingEvent !== null
-  const defeated = gameState.army.status === 'defeated' || gameState.army.troops === 0
-  const armyLocked = pending || defeated || gameState.army.status === 'marching'
+  const campaignEnded = gameState.campaignStatus !== 'ongoing'
+  const armyLocked = pending || campaignEnded || gameState.army.status === 'marching'
   const modifier = gameState.nextTurnMovementModifier
   const movementEffect = modifier ? `<span class="movement-effect">下一回合移动力 ${TURN_MOVEMENT_BUDGET + modifier}（${modifier > 0 ? '+' : ''}${modifier}）· 仅一次，待命也消耗</span>` : ''
-  gameStatusElement.innerHTML = `<strong><i class="faction-dot" style="--faction:${faction.color}"></i>${faction.name} · ${status}</strong><span>军力 ${gameState.army.troops.toLocaleString('zh-CN')} · ${movementSummary ?? `每回合最多移动 ${TURN_MOVEMENT_BUDGET} 点`}</span>${movementEffect}${pending ? '<span class="battle-status">事件待处理 · 军务暂停</span>' : ''}${battleSummary ? `<span class="battle-status">${battleSummary}</span>` : ''}`
-  endTurnButton.disabled = pending || defeated
+  const campaignClass = campaignEnded ? 'campaign-status campaign-status--ended' : 'campaign-status'
+  const campaignText = campaignSummary
+  gameStatusElement.innerHTML = `<strong><i class="faction-dot" style="--faction:${faction.color}"></i>${faction.name} · ${status}</strong><span class="${campaignClass}">${campaignText}</span><span>军力 ${gameState.army.troops.toLocaleString('zh-CN')} · ${movementSummary ?? `每回合最多移动 ${TURN_MOVEMENT_BUDGET} 点`}</span>${movementEffect}${pending ? '<span class="battle-status">事件待处理 · 军务暂停</span>' : ''}${battleSummary ? `<span class="battle-status">${battleSummary}</span>` : ''}`
+  endTurnButton.disabled = pending || campaignEnded
   armyPlanButton.disabled = armyLocked
   unitSelect.disabled = armyLocked
   boatToggle.disabled = armyLocked
   plankToggle.disabled = armyLocked
-  routeButton.disabled = pending
-  document.querySelector<HTMLButtonElement>('#clear-route')!.disabled = pending
+  routeButton.disabled = pending || campaignEnded
+  document.querySelector<HTMLButtonElement>('#clear-route')!.disabled = pending || campaignEnded
   dispatchButton.disabled = !state.pendingDispatch || state.route.length < 2 || armyLocked
-  document.querySelector<HTMLButtonElement>('#restart-campaign')!.hidden = !defeated
+  const restartButton = document.querySelector<HTMLButtonElement>('#restart-campaign')!
+  restartButton.hidden = !campaignEnded
+  restartButton.textContent = campaignEnded ? '重新选择势力' : '重新选择势力'
   renderTurnLog()
   syncPendingEvent()
 }
@@ -1238,7 +1249,7 @@ function initializeControls(): void {
     scheduleMap()
   }))
   armyPlanButton.addEventListener('click', () => {
-    if (gameState.pendingEvent || gameState.army.status === 'marching' || gameState.army.status === 'defeated') return
+    if (gameState.campaignStatus !== 'ongoing' || gameState.pendingEvent || gameState.army.status === 'marching' || gameState.army.status === 'defeated') return
     state.armyPlanning = !state.armyPlanning
     state.pendingDispatch = false
     state.pathMode = false
@@ -1311,10 +1322,10 @@ function initializeControls(): void {
     scheduleMap()
   })
   document.querySelector<HTMLButtonElement>('#restart-campaign')?.addEventListener('click', () => {
-    if (gameState.pendingEvent) return
+    if (gameState.campaignStatus === 'ongoing' || gameState.pendingEvent) return
     factionStartScreen.classList.remove('start-screen--hidden')
-    startMessage.textContent = '全軍覆沒 · 請另擇勢力再起'
-    startTitle.innerHTML = '此役已敗<br />東山再起'
+    startMessage.textContent = gameState.campaignStatus === 'victory' ? '天下已定 · 可再择一方重开战局' : '全軍覆沒 · 請另擇勢力再起'
+    startTitle.innerHTML = gameState.campaignStatus === 'victory' ? '天下已定<br />再起新局' : '此役已敗<br />東山再起'
   })
   routeButton.addEventListener('click', () => {
     if (gameState.pendingEvent) return
