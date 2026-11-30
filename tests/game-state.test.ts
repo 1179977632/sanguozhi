@@ -297,7 +297,7 @@ test('戰敗時退回進城前一格並保留守軍戰損；全滅後不能再�
   assert.equal(result.state.cityStates.xuchang?.garrison, result.battle?.defenderRemaining)
   assert.deepEqual(dispatchArmy(result.state, battleWorld, hexKey(enemyTile.q, enemyTile.r), equippedInfantry), {
     ok: false,
-    reason: 'army-defeated',
+    reason: 'campaign-ended',
   })
 })
 
@@ -546,6 +546,36 @@ test('普通攻城胜利和存活败退不会提前结束战役', () => {
   }
 })
 
+test('统一最后一座敌城的战斗回合获胜、不抽事件并锁定所有战局操作', () => {
+  const battleWorld = createBattleCorridor()
+  const initial = createInitialGameState(battleWorld, 'liuzhang', 0)
+  const fullOwnership = Object.fromEntries(Object.entries(initial.cityStates).map(([id, city]) => [id, {
+    ...city, owner: id === 'xuchang' ? 'cao' : 'liuzhang',
+  }]))
+  const enemy = [...battleWorld.tiles.values()].find((tile) => tile.cityId === 'xuchang')!
+  const dispatched = dispatchArmy({ ...initial, cityStates: fullOwnership }, battleWorld, hexKey(enemy.q, enemy.r), equippedInfantry)
+  assert.equal(dispatched.ok, true)
+  if (!dispatched.ok) return
+  const result = endTurn(dispatched.state, battleWorld)
+  assert.equal(result.battle?.outcome, 'victory')
+  assert.equal(result.state.cityStates.xuchang?.owner, 'liuzhang')
+  assert.equal(result.state.campaignStatus, 'victory')
+  assert.equal(result.state.campaignEndedTurn, 1)
+  assert.equal(result.state.turn, 2)
+  assert.equal(result.event, null)
+  assert.equal(result.state.pendingEvent, null)
+  assert.equal(result.state.rngState, initial.rngState)
+  assert.deepEqual(result.state.turnLog.map((entry) => entry.kind), ['battle'])
+  assert.deepEqual(dispatchArmy(result.state, battleWorld, hexKey(enemy.q, enemy.r), equippedInfantry), {
+    ok: false, reason: 'campaign-ended',
+  })
+  assert.equal(endTurn(result.state, battleWorld).state, result.state)
+  assert.deepEqual(resolvePendingEvent({ ...result.state, pendingEvent: { id: 'refugees', turn: 1 } }, 'accept'), {
+    ok: false, reason: 'campaign-ended',
+  })
+  assert.deepEqual(initial.cityStates.xuchang?.owner, 'cao')
+})
+
 test('战斗全灭仍保存战报但不抽事件，其后结束回合为无副作用操作', () => {
   const battleWorld = createBattleCorridor()
   const initial = createInitialGameState(battleWorld, 'liuzhang', 0)
@@ -567,6 +597,18 @@ test('战斗全灭仍保存战报但不抽事件，其后结束回合为无副�
   assert.deepEqual(blocked.movedKeys, [])
   const zero = { ...initial, army: { ...initial.army, troops: 0 } }
   assert.equal(endTurn(zero, battleWorld).state, zero)
+})
+
+test('重开势力初始化清空终局、待选事件、历史并按新势力复位', () => {
+  const restarted = createInitialGameState(world, 'cao', 0)
+  assert.equal(restarted.campaignStatus, 'ongoing')
+  assert.equal(restarted.campaignEndedTurn, null)
+  assert.equal(restarted.playerFaction, 'cao')
+  assert.equal(restarted.cityStates.xuchang?.owner, 'cao')
+  assert.equal(restarted.pendingEvent, null)
+  assert.deepEqual(restarted.turnLog, [])
+  assert.equal(restarted.turn, 1)
+  assert.equal(restarted.rngState, 0)
 })
 
 test('统一历史按先后顺序仅保留最近五十条且不修改旧记录', () => {

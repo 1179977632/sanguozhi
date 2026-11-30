@@ -1055,13 +1055,15 @@ function syncGameStatus(movementSummary?: string): void {
   const location = describeLocation(world.tiles.get(gameState.army.positionKey))
   const destination = gameState.army.destinationKey ? world.tiles.get(gameState.army.destinationKey) : undefined
   const destinationLabel = describeLocation(destination)
-  const status = gameState.army.status === 'marching'
-    ? `行军中：${location} → ${destinationLabel}`
-    : gameState.army.status === 'arrived'
-      ? `已抵达：${location}`
-      : gameState.army.status === 'defeated'
-        ? '军队全灭 · 此局已败'
-        : `待命：${location}`
+  const status = gameState.campaignStatus === 'victory'
+    ? '天下已定 · 战役胜利'
+    : gameState.campaignStatus === 'defeat'
+      ? '军队全灭 · 战役失败'
+      : gameState.army.status === 'marching'
+        ? `行军中：${location} → ${destinationLabel}`
+        : gameState.army.status === 'arrived'
+          ? `已抵达：${location}`
+          : `待命：${location}`
   const faction = FACTIONS[gameState.playerFaction]
   const battle = gameState.lastBattle
   const battleSummary = battle
@@ -1087,12 +1089,12 @@ function syncGameStatus(movementSummary?: string): void {
   unitSelect.disabled = armyLocked
   boatToggle.disabled = armyLocked
   plankToggle.disabled = armyLocked
-  routeButton.disabled = pending || campaignEnded
-  document.querySelector<HTMLButtonElement>('#clear-route')!.disabled = pending || campaignEnded
+  routeButton.disabled = pending
+  document.querySelector<HTMLButtonElement>('#clear-route')!.disabled = pending
   dispatchButton.disabled = !state.pendingDispatch || state.route.length < 2 || armyLocked
   const restartButton = document.querySelector<HTMLButtonElement>('#restart-campaign')!
   restartButton.hidden = !campaignEnded
-  restartButton.textContent = campaignEnded ? '重新选择势力' : '重新选择势力'
+  restartButton.textContent = gameState.campaignStatus === 'victory' ? '再起新局' : '重新选择势力'
   renderTurnLog()
   syncPendingEvent()
 }
