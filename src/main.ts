@@ -886,7 +886,7 @@ function handleMapClick(event: PointerEvent): void {
 
 /** 选择出发格和抵达格并按当前军种配置查询移动力最短路。 */
 function selectRouteWaypoint(tile: HexTile): void {
-  if (gameState.pendingEvent) return
+  if (gameState.campaignStatus !== 'ongoing' || gameState.pendingEvent) return
   if (!state.routeStart) {
     state.routeStart = tile
     state.route = []
@@ -1328,7 +1328,7 @@ function initializeControls(): void {
     startTitle.innerHTML = gameState.campaignStatus === 'victory' ? '天下已定<br />再起新局' : '此役已敗<br />東山再起'
   })
   routeButton.addEventListener('click', () => {
-    if (gameState.pendingEvent) return
+    if (gameState.campaignStatus !== 'ongoing' || gameState.pendingEvent) return
     state.pathMode = !state.pathMode
     state.armyPlanning = false
     state.pendingDispatch = false
@@ -1347,7 +1347,7 @@ function initializeControls(): void {
     scheduleMap()
   })
   document.querySelector<HTMLButtonElement>('#clear-route')?.addEventListener('click', () => {
-    if (gameState.pendingEvent) return
+    if (gameState.campaignStatus !== 'ongoing' || gameState.pendingEvent) return
     clearRoutePreview()
     routeReport.innerHTML = '<span class="route-dot"></span>尚未规划路线'
     statusLine.textContent = '浏览模式'

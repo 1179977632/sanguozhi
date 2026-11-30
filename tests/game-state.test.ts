@@ -464,7 +464,9 @@ test('事件扣兵最低归零并进入全灭，清理行军路线与临时修�
       assert.deepEqual(choice.state.army.pathKeys, [])
       assert.equal(choice.state.army.nextTileIndex, 0)
       assert.equal(choice.state.nextTurnMovementModifier, 0)
-      assert.equal(endTurn(choice.state, corridor).blocked, 'army-defeated')
+      assert.equal(choice.state.campaignStatus, 'defeat')
+      assert.equal(choice.state.campaignEndedTurn, choice.state.turn - 1)
+      assert.equal(endTurn(choice.state, corridor).blocked, 'campaign-ended')
     } else {
       assert.equal(choice.state.army.status, 'marching')
     }
